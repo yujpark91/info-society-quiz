@@ -1,0 +1,46 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>문제 올리기 · 관리자</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main class="band"><div class="wrap">
+  <p class="sub">관리자 전용</p>
+  <h1>문제 올리기</h1>
+  <p class="sub">data 폴더의 장별 묶음 JSON을 Firestore에 올려요. 같은 장은 덮어써요. firestore.rules에 적힌 관리자 이메일로 로그인해야 올라가요.</p>
+  <div class="acts" style="margin-top:18px">
+    <button class="btn" id="loginBtn">Google 로그인</button>
+    <button class="btn fill" id="upBtn" disabled>문제 올리기</button>
+  </div>
+  <p class="sub" id="who" style="margin-top:10px">로그인하지 않았어요.</p>
+  <div class="log" id="log" style="margin-top:14px"></div>
+</div></main>
+<script type="module">
+import { login, logout, onUser, uploadAll } from "./js/db.js";
+const $ = id => document.getElementById(id);
+const log = t => { $("log").textContent += t + "\n"; };
+let user = null;
+onUser(u => {
+  user = u;
+  $("loginBtn").textContent = u ? "로그아웃" : "Google 로그인";
+  $("upBtn").disabled = !u;
+  $("who").textContent = u ? `로그인: ${u.email}` : "로그인하지 않았어요.";
+});
+$("loginBtn").onclick = () => user ? logout() : login().catch(e => log("로그인 실패: " + e.code));
+$("upBtn").onclick = async () => {
+  $("upBtn").disabled = true; $("log").textContent = "";
+  try {
+    const r = await uploadAll("./data/", log);
+    log(`끝! 장 ${r.chapters}개, 쓰기 ${r.writes}건`);
+  } catch (e) {
+    log("실패: " + (e.code || e.message) + (e.code === "permission-denied" ? "\n→ 관리자 이메일로 로그인했는지, firestore.rules가 게시됐는지 확인하세요." : ""));
+  }
+  $("upBtn").disabled = false;
+};
+</script>
+</body>
+</html>

@@ -1,0 +1,26 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // 관리자: 문제를 올리는 사람 (Google 로그인 이메일)
+    function isAdmin() {
+      return request.auth != null
+        && request.auth.token.email == "ADMIN_EMAIL"
+        && request.auth.token.email_verified == true;
+    }
+
+    // 문제: 누구나 읽기, 관리자만 쓰기
+    match /chapters/{chId} {
+      allow read: if true;
+      allow write: if isAdmin();
+      match /packs/{packId} {
+        allow read: if true;
+        allow write: if isAdmin();
+      }
+    }
+
+    // 풀이 기록: 로그인한 본인 것만
+    match /users/{uid}/progress/{chId} {
+      allow read, write: if request.auth != null && request.auth.uid == uid;
+    }
+  }
+}
