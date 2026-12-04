@@ -40,7 +40,7 @@
 #stats h2{font:700 19px "Noto Serif KR",serif;margin:18px 0 4px}
 </style>
 <script type="module">
-import { login, logout, onUser, uploadAll, loadAttempts, loadChapters, loadChapter } from "./js/db.js";
+import { login, logout, onUser, uploadAll, loadAttempts, loadChapters, loadChapter } from "./js/db.js?v=3";
 const $ = id => document.getElementById(id);
 const log = t => { $("log").textContent += t + "\n"; };
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));

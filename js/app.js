@@ -1,4 +1,4 @@
-import { loadChapters, loadChapter, loadProgress, saveProgress, login, logout, onUser, anonLogin, logAttempt } from "./db.js";
+import { loadChapters, loadChapter, loadProgress, saveProgress, login, logout, onUser, anonLogin, logAttempt } from "./db.js?v=3";
 
 const PAGE = 50;                       // 한 화면에 보여 줄 문제 수
 const TY = { m: "객관식", s: "단답형", e: "서술형" };
