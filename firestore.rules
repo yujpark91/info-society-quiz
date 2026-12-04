@@ -18,6 +18,16 @@ service cloud.firestore {
       }
     }
 
+    // 풀이 로그(분석용): 본인 uid로 새 줄 추가만 가능, 읽기는 관리자만, 수정·삭제 불가
+    match /attempts/{id} {
+      allow create: if request.auth != null
+        && request.resource.data.uid == request.auth.uid
+        && request.resource.data.keys().hasOnly(['uid', 'qid', 'ch', 't', 'star', 'pick', 'correct', 'ts'])
+        && request.resource.data.correct is bool
+        && request.resource.data.ts == request.time;
+      allow read: if isAdmin();
+    }
+
     // 풀이 기록: 로그인한 본인 것만
     match /users/{uid}/progress/{chId} {
       allow read, write: if request.auth != null && request.auth.uid == uid;

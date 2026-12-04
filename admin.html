@@ -18,17 +18,39 @@
   </div>
   <p class="sub" id="who" style="margin-top:10px">로그인하지 않았어요.</p>
   <div class="log" id="log" style="margin-top:14px"></div>
+
+  <h1 style="margin-top:48px">풀이 통계</h1>
+  <p class="sub">친구들이 푼 기록(attempts)으로 문제별 정답률을 계산해요. 한 사람이 같은 문제를 여러 번 채점하면 <b>첫 번째 응답</b>만 셉니다. 불러올 때 로그 수만큼 읽기가 사용돼요(무료 한도 하루 5만 건).</p>
+  <div class="acts" style="margin-top:14px;align-items:center">
+    <button class="btn fill" id="statBtn" disabled>통계 불러오기</button>
+    <button class="btn" id="csvBtn" disabled>풀이 로그 CSV 다운로드</button>
+    <label class="sub">최소 응답 수 <input type="text" id="minN" value="3" style="width:60px;padding:6px"></label>
+  </div>
+  <div id="stats" style="margin-top:16px"></div>
 </div></main>
+<style>
+.st{width:100%;border-collapse:collapse;font-size:14px;margin:8px 0 22px}
+.st th,.st td{border-bottom:1px solid var(--line);padding:7px 6px;text-align:left;vertical-align:top}
+.st th{color:var(--mute);font-weight:600}
+.st td.n{text-align:right;white-space:nowrap}
+.cards{display:flex;flex-wrap:wrap;gap:10px;margin:6px 0 18px}
+.card{border:1px solid var(--line);border-radius:10px;padding:10px 14px;background:var(--paper)}
+.card b{display:block;font:700 24px "Noto Serif KR",serif}
+.rbar{display:inline-block;height:8px;background:var(--red);border-radius:4px;vertical-align:middle}
+#stats h2{font:700 19px "Noto Serif KR",serif;margin:18px 0 4px}
+</style>
 <script type="module">
-import { login, logout, onUser, uploadAll } from "./js/db.js";
+import { login, logout, onUser, uploadAll, loadAttempts, loadChapters, loadChapter } from "./js/db.js";
 const $ = id => document.getElementById(id);
 const log = t => { $("log").textContent += t + "\n"; };
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 let user = null;
 onUser(u => {
-  user = u;
-  $("loginBtn").textContent = u ? "로그아웃" : "Google 로그인";
-  $("upBtn").disabled = !u;
-  $("who").textContent = u ? `로그인: ${u.email}` : "로그인하지 않았어요.";
+  user = u && !u.isAnonymous ? u : null;   // 문제 풀이 화면의 익명 로그인은 관리자로 치지 않음
+  $("loginBtn").textContent = user ? "로그아웃" : "Google 로그인";
+  $("upBtn").disabled = !user;
+  $("statBtn").disabled = !user;
+  $("who").textContent = user ? `로그인: ${user.email}` : "로그인하지 않았어요.";
 });
 $("loginBtn").onclick = () => user ? logout() : login().catch(e => log("로그인 실패: " + e.code));
 $("upBtn").onclick = async () => {
@@ -40,6 +62,90 @@ $("upBtn").onclick = async () => {
     log("실패: " + (e.code || e.message) + (e.code === "permission-denied" ? "\n→ 관리자 이메일로 로그인했는지, firestore.rules가 게시됐는지 확인하세요." : ""));
   }
   $("upBtn").disabled = false;
+};
+
+// ── 풀이 통계 ──
+const TY = { m: "객관식", s: "단답형", e: "서술형" }, MK = "①②③④";
+let raw = [], Q = {};
+const pct = (c, n) => n ? Math.round(c / n * 1000) / 10 : 0;
+
+$("statBtn").onclick = async () => {
+  $("statBtn").disabled = true; $("stats").innerHTML = `<p class="sub">불러오는 중…</p>`;
+  try {
+    const [att, chs] = await Promise.all([loadAttempts(), loadChapters()]);
+    Q = {};
+    for (const ch of chs) for (const it of await loadChapter(ch.no)) Q[it.id] = { ...it, ch: ch.no };
+    raw = att.sort((a, b) => (a.ts || 0) - (b.ts || 0));
+    render();
+    $("csvBtn").disabled = !raw.length;
+  } catch (e) {
+    $("stats").innerHTML = `<p class="sub">불러오지 못했어요: ${esc(e.code || e.message)}${e.code === "permission-denied" ? " → 관리자 Gmail로 로그인했는지 확인하세요." : ""}</p>`;
+  }
+  $("statBtn").disabled = false;
+};
+$("minN").oninput = () => raw.length && render();
+
+function render() {
+  const minN = Math.max(1, parseInt($("minN").value) || 1);
+  // 사람(uid)×문제(qid)별 첫 응답만
+  const first = new Map();
+  for (const a of raw) { const k = a.uid + "|" + a.qid; if (!first.has(k)) first.set(k, a); }
+  const rows = [...first.values()];
+  const users = new Set(rows.map(a => a.uid));
+  const byQ = {};
+  for (const a of rows) {
+    const s = byQ[a.qid] ||= { qid: a.qid, n: 0, c: 0, picks: [0, 0, 0, 0] };
+    s.n++; if (a.correct) s.c++;
+    if (a.pick >= 0 && a.pick < 4) s.picks[a.pick]++;
+  }
+  const qs = Object.values(byQ).map(s => ({ ...s, rate: pct(s.c, s.n), q: Q[s.qid] })).filter(s => s.q);
+  const ok = qs.filter(s => s.n >= minN);
+  const hard = [...ok].sort((a, b) => a.rate - b.rate || b.n - a.n).slice(0, 10);
+  const easy = [...ok].sort((a, b) => b.rate - a.rate || b.n - a.n).slice(0, 10);
+  const group = key => {
+    const g = {};
+    for (const a of rows) { const q = Q[a.qid]; if (!q) continue; const k = key(q); (g[k] ||= { n: 0, c: 0 }); g[k].n++; if (a.correct) g[k].c++; }
+    return g;
+  };
+  const byCh = group(q => q.ch), byTy = group(q => q.t), byStar = group(q => q.star ? "★ 빈출" : "일반");
+  const total = rows.length, totalC = rows.filter(a => a.correct).length;
+
+  const qCell = s => `<td class="n">${s.q.ch}장</td><td>${esc(TY[s.q.t])}${s.q.star ? " ★" : ""}</td><td>${esc(s.q.q)}</td>`;
+  const rateCell = s => `<td class="n">${s.rate}%<br><span class="rbar" style="width:${Math.max(2, s.rate * 0.8)}px"></span></td><td class="n">${s.c}/${s.n}</td>`;
+  const pickCell = s => s.q.t === "m"
+    ? `<td>${s.picks.map((p, i) => `${MK[i]} ${p}${i === s.q.a ? "✓" : ""}`).join(" · ")}</td>` : `<td class="sub">자기채점</td>`;
+  const table = (list, title) => `<h2>${title}</h2>${list.length ? `<table class="st"><tr><th>장</th><th>유형</th><th>문제</th><th>정답률</th><th>정답/응답</th><th>고른 보기</th></tr>${list.map(s => `<tr>${qCell(s)}${rateCell(s)}${pickCell(s)}</tr>`).join("")}</table>` : `<p class="sub">응답이 ${minN}개 이상인 문제가 아직 없어요.</p>`}`;
+  const gTable = (g, title, label) => `<h2>${title}</h2><table class="st"><tr><th>${label}</th><th>정답률</th><th>정답/응답</th></tr>${Object.entries(g).sort((a, b) => String(a[0]).localeCompare(String(b[0]), "ko", { numeric: true })).map(([k, v]) => `<tr><td>${esc(k)}</td><td class="n">${pct(v.c, v.n)}%</td><td class="n">${v.c}/${v.n}</td></tr>`).join("")}</table>`;
+
+  $("stats").innerHTML = total ? `
+    <div class="cards">
+      <div class="card">참여자<b>${users.size}명</b></div>
+      <div class="card">응답(첫 응답 기준)<b>${total}</b></div>
+      <div class="card">전체 정답률<b>${pct(totalC, total)}%</b></div>
+      <div class="card">응답 받은 문제<b>${qs.length} / ${Object.keys(Q).length}</b></div>
+    </div>
+    ${table(hard, `가장 어려운 문제 TOP ${hard.length} (응답 ${minN}개 이상)`)}
+    ${table(easy, `가장 쉬운 문제 TOP ${easy.length} (응답 ${minN}개 이상)`)}
+    ${gTable(Object.fromEntries(Object.entries(byCh).map(([k, v]) => [k + "장", v])), "장별 정답률", "장")}
+    ${gTable(Object.fromEntries(Object.entries(byTy).map(([k, v]) => [TY[k], v])), "유형별 정답률", "유형")}
+    ${gTable(byStar, "★ 빈출 vs 일반", "구분")}
+    ${table([...qs].sort((a, b) => a.q.ch - b.q.ch || a.qid.localeCompare(b.qid)), "문제별 전체 결과")}
+  ` : `<p class="sub">아직 풀이 기록이 없어요. 친구들이 문제를 풀면 여기에 쌓여요.</p>`;
+}
+
+// 원본 로그 CSV (참여자는 '참여자1'처럼 번호로 바꿔서 내보냄)
+$("csvBtn").onclick = () => {
+  const ids = new Map(); const pid = u => ids.get(u) || (ids.set(u, "참여자" + (ids.size + 1)), ids.get(u));
+  const cell = v => `"${String(v ?? "").replace(/"/g, '""')}"`;
+  const head = ["시각", "참여자", "문제ID", "장", "유형", "빈출", "고른보기", "정답보기", "정답여부", "문제"];
+  const lines = raw.map(a => {
+    const q = Q[a.qid] || {};
+    return [a.ts ? a.ts.toISOString() : "", pid(a.uid), a.qid, a.ch, TY[a.t] || a.t, a.star ? 1 : 0,
+      a.pick >= 0 ? a.pick + 1 : "", q.t === "m" ? q.a + 1 : "", a.correct ? 1 : 0, q.q || ""].map(cell).join(",");
+  });
+  const blob = new Blob(["﻿" + [head.join(","), ...lines].join("\n")], { type: "text/csv;charset=utf-8" });
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob); a.download = `풀이로그_${new Date().toISOString().slice(0, 10)}.csv`; a.click();
 };
 </script>
 </body>

@@ -1,4 +1,4 @@
-import { loadChapters, loadChapter, loadProgress, saveProgress, login, logout, onUser } from "./db.js";
+import { loadChapters, loadChapter, loadProgress, saveProgress, login, logout, onUser, anonLogin, logAttempt } from "./db.js";
 
 const PAGE = 50;                       // 한 화면에 보여 줄 문제 수
 const TY = { m: "객관식", s: "단답형", e: "서술형" };
@@ -120,7 +120,7 @@ function redraw(id) { const it = items.find(x => x.id === id); const el = $("q-"
 
 document.addEventListener("click", e => {
   const b = e.target.closest("button"); if (!b) return;
-  if (b.id === "authBtn") { user ? logout() : login().catch(err => alert("로그인하지 못했어요: " + err.code)); return; }
+  if (b.id === "authBtn") { (user && !user.isAnonymous) ? logout() : login().catch(err => alert("로그인하지 못했어요: " + err.code)); return; }
   if (b.dataset.go) {
     const id = b.dataset.go;
     if (!$("q-" + id)) {
@@ -141,21 +141,33 @@ document.addEventListener("click", e => {
   if (b.dataset.q) {
     const id = b.dataset.q, k = +b.dataset.k, it = items.find(x => x.id === id);
     if (S[id] && S[id].p !== undefined) return;
-    keepInput(); S[id] = { ...(S[id] || {}), p: k, r: k === it.a ? "ok" : "no" }; save(); redraw(id); return;
+    keepInput(); S[id] = { ...(S[id] || {}), p: k, r: k === it.a ? "ok" : "no" }; save(); redraw(id);
+    record(it, k, k === it.a); return;
   }
   if (b.dataset.show) { const id = b.dataset.show; keepInput(); S[id] = S[id] || {}; S[id].v = 1; save(); redraw(id); return; }
-  if (b.dataset.self) { const id = b.dataset.self; keepInput(); S[id] = S[id] || {}; S[id].v = 1; S[id].r = b.dataset.r; save(); redraw(id); }
+  if (b.dataset.self) {
+    const id = b.dataset.self; keepInput(); S[id] = S[id] || {}; S[id].v = 1; S[id].r = b.dataset.r; save(); redraw(id);
+    record(items.find(x => x.id === id), -1, b.dataset.r === "ok");
+  }
 });
+
+// 분석용 풀이 로그 (익명 ID 포함 로그인 상태일 때만, 실패해도 풀이에는 영향 없음)
+function record(it, pick, correct) {
+  if (!user || !it) return;
+  logAttempt(user.uid, it, pick, correct).catch(e => console.warn("로그 저장 실패", e));
+}
 document.addEventListener("input", e => {
   if (e.target.id?.startsWith("in-")) { const id = e.target.id.slice(3); S[id] = S[id] || {}; S[id].w = e.target.value; save(); }
 });
 
 onUser(async u => {
+  if (!u) { anonLogin().catch(e => console.warn("익명 로그인 실패", e)); }   // 링크만 열어도 익명으로 참여
   user = u;
+  const google = u && !u.isAnonymous;
   const btn = $("authBtn"); btn.hidden = false;
-  btn.textContent = u ? "로그아웃" : "Google 로그인";
-  $("who").textContent = u ? (u.displayName || u.email || "") : "";
-  $("sync").textContent = u ? "로그인했어요. 풀이 기록이 계정에도 저장돼요." : "풀이 기록은 이 브라우저에 저장돼요. 로그인하면 다른 기기에서도 이어서 풀 수 있어요.";
+  btn.textContent = google ? "로그아웃" : "Google 로그인";
+  $("who").textContent = google ? (u.displayName || u.email || "") : u ? "익명 참여 중" : "";
+  $("sync").textContent = google ? "로그인했어요. 풀이 기록이 계정에도 저장돼요." : "풀이 기록은 이 브라우저에 저장돼요. Google로 로그인하면 다른 기기에서도 이어서 풀 수 있어요.";
   if (u && items.length) { await pullRemote(F.c); render(); }
 });
 

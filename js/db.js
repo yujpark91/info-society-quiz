@@ -1,8 +1,8 @@
 // Firestore·로그인 공통 함수
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
-import { getFirestore, doc, getDoc, getDocs, collection, setDoc, writeBatch, serverTimestamp }
+import { getFirestore, doc, getDoc, getDocs, collection, setDoc, addDoc, writeBatch, serverTimestamp }
   from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
-import { getAuth, GoogleAuthProvider, signInWithPopup, signOut, onAuthStateChanged }
+import { getAuth, GoogleAuthProvider, signInWithPopup, signInAnonymously, signOut, onAuthStateChanged }
   from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 import { firebaseConfig } from "./firebase-config.js";
 
@@ -13,6 +13,7 @@ export const auth = getAuth(app);
 // ── 로그인 ──
 export const login = () => signInWithPopup(auth, new GoogleAuthProvider());
 export const logout = () => signOut(auth);
+export const anonLogin = () => signInAnonymously(auth);   // 링크만 열어도 익명 ID로 참여
 export const onUser = cb => onAuthStateChanged(auth, cb);
 
 // ── 문제 읽기 ──
@@ -39,6 +40,23 @@ export async function loadProgress(uid, no) {
 }
 export async function saveProgress(uid, no, items) {
   await setDoc(doc(db, "users", uid, "progress", `ch${no}`), { items, updatedAt: serverTimestamp() });
+}
+
+// ── 풀이 로그 (분석용) ── attempts/{자동ID} = { uid, qid, ch, t, star, pick, correct, ts }
+// 문제를 풀 때마다 한 줄씩 쌓임. 읽기는 관리자만(firestore.rules)
+export async function logAttempt(uid, it, pick, correct) {
+  await addDoc(collection(db, "attempts"), {
+    uid, qid: it.id, ch: Number(it.id.split("-")[0].slice(1)), t: it.t, star: !!it.star,
+    pick: pick ?? -1, correct: !!correct, ts: serverTimestamp()
+  });
+}
+// 관리자: 풀이 로그 전체 (문서 수만큼 읽기)
+export async function loadAttempts() {
+  const snap = await getDocs(collection(db, "attempts"));
+  return snap.docs.map(d => {
+    const a = d.data();
+    return { ...a, ts: a.ts && a.ts.toDate ? a.ts.toDate() : null };
+  });
 }
 
 // ── 관리자 업로드 (admin.html에서 사용) ──
